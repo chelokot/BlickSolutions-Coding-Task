@@ -1,65 +1,126 @@
 import type { ShoppingItem } from "./types";
 
-const apiBaseUrl = import.meta.env.VITE_API_URL ?? "http://localhost:3001";
+const defaultApiBaseUrl = "http://localhost:3001";
 
-const hasMessage = (value: unknown): value is { message: string } =>
-  typeof value === "object" &&
-  value !== null &&
-  "message" in value &&
-  typeof (value as { message: unknown }).message === "string";
+const normalizeBaseUrl = (value: string): string => {
+  if (value.endsWith("/")) {
+    return value.slice(0, -1);
+  }
+  return value;
+};
+
+const readApiBaseUrl = (): string => {
+  const envValue = import.meta.env.VITE_API_URL;
+  if (typeof envValue !== "string") {
+    return defaultApiBaseUrl;
+  }
+
+  const trimmed = envValue.trim();
+  if (trimmed.length === 0) {
+    return defaultApiBaseUrl;
+  }
+
+  return normalizeBaseUrl(trimmed);
+};
+
+const apiBaseUrl = readApiBaseUrl();
+
+const hasMessage = (value: unknown): value is { message: string } => {
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+
+  if (!("message" in value)) {
+    return false;
+  }
+
+  const record = value as Record<string, unknown>;
+  return typeof record.message === "string";
+};
 
 const readErrorMessage = async (response: Response): Promise<string> => {
-  const contentType = response.headers.get("content-type") ?? "";
-  if (contentType.includes("application/json")) {
+  const contentType = response.headers.get("content-type");
+  if (typeof contentType === "string" && contentType.includes("application/json")) {
     const data: unknown = await response.json();
     if (hasMessage(data)) {
       return data.message;
     }
   }
 
-  const fallback = await response.text();
-  return fallback || `Request failed with ${response.status}`;
+  const text = await response.text();
+  if (text.length > 0) {
+    return text;
+  }
+
+  if (response.statusText.length > 0) {
+    return response.statusText;
+  }
+
+  return `Request failed with ${response.status}`;
 };
 
-const request = async <ResponseType>(
+type ApiRequestOptions = {
+  method?: string;
+  body?: unknown;
+  signal?: AbortSignal;
+};
+
+const buildRequestInit = (options: ApiRequestOptions): RequestInit => {
+  const requestInit: RequestInit = {
+    method: options.method,
+    signal: options.signal,
+  };
+
+  if (typeof options.body !== "undefined") {
+    requestInit.body = JSON.stringify(options.body);
+    requestInit.headers = { "Content-Type": "application/json" };
+  }
+
+  return requestInit;
+};
+
+const requestJson = async <ResponseType>(
   path: string,
-  options: RequestInit = {}
+  options: ApiRequestOptions = {}
 ): Promise<ResponseType> => {
-  const response = await fetch(`${apiBaseUrl}${path}`, {
-    ...options,
-    headers: {
-      "Content-Type": "application/json",
-      ...options.headers,
-    },
-  });
+  const response = await fetch(`${apiBaseUrl}${path}`, buildRequestInit(options));
 
   if (!response.ok) {
     const message = await readErrorMessage(response);
     throw new Error(message);
   }
 
-  if (response.status === 204) {
-    return undefined as ResponseType;
-  }
-
   return (await response.json()) as ResponseType;
 };
 
-export const fetchItems = (): Promise<ShoppingItem[]> => request("/items");
+const requestVoid = async (
+  path: string,
+  options: ApiRequestOptions = {}
+): Promise<void> => {
+  const response = await fetch(`${apiBaseUrl}${path}`, buildRequestInit(options));
+
+  if (!response.ok) {
+    const message = await readErrorMessage(response);
+    throw new Error(message);
+  }
+};
+
+export const fetchItems = (signal?: AbortSignal): Promise<ShoppingItem[]> =>
+  requestJson("/items", { signal });
 
 export const createItem = (name: string): Promise<ShoppingItem> =>
-  request("/items", {
+  requestJson("/items", {
     method: "POST",
-    body: JSON.stringify({ name }),
+    body: { name },
   });
 
 export const updateItem = (id: string, bought: boolean): Promise<ShoppingItem> =>
-  request(`/items/${id}`, {
+  requestJson(`/items/${id}`, {
     method: "PUT",
-    body: JSON.stringify({ bought }),
+    body: { bought },
   });
 
 export const deleteItem = (id: string): Promise<void> =>
-  request(`/items/${id}`, {
+  requestVoid(`/items/${id}`, {
     method: "DELETE",
   });
