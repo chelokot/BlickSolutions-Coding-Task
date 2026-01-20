@@ -33,9 +33,7 @@ beforeEach(async () => {
 describe("items API", () => {
   it("returns an empty list initially", async () => {
     findMock.mockReturnValue({
-      sort: vi.fn().mockReturnValue({
-        lean: vi.fn().mockResolvedValue([]),
-      }),
+      sort: vi.fn().mockResolvedValue([]),
     });
 
     const response = await request(app).get("/items");
@@ -49,9 +47,7 @@ describe("items API", () => {
     const updatedItem = { _id: objectId, name: "Butter", bought: true };
 
     createMock.mockResolvedValue(createdItem);
-    findByIdAndUpdateMock.mockReturnValue({
-      lean: vi.fn().mockResolvedValue(updatedItem),
-    });
+    findByIdAndUpdateMock.mockResolvedValue(updatedItem);
 
     const createResponse = await request(app).post("/items").send({ name: "Butter" });
 
@@ -67,13 +63,53 @@ describe("items API", () => {
   });
 
   it("deletes an item", async () => {
-    findByIdAndDeleteMock.mockReturnValue({
-      lean: vi.fn().mockResolvedValue({ _id: objectId, name: "Milk", bought: false }),
-    });
+    findByIdAndDeleteMock.mockResolvedValue({ _id: objectId, name: "Milk", bought: false });
 
     const deleteResponse = await request(app).delete(`/items/${objectId}`);
 
     expect(deleteResponse.status).toBe(204);
     expect(deleteResponse.text).toBe("");
+  });
+
+  it("rejects missing item name", async () => {
+    const response = await request(app).post("/items").send({});
+
+    expect(response.status).toBe(400);
+    expect(response.body).toEqual({ message: "name must be a string" });
+  });
+
+  it("rejects invalid object id", async () => {
+    const response = await request(app).put("/items/not-an-id").send({ bought: true });
+
+    expect(response.status).toBe(400);
+    expect(response.body).toEqual({ message: "id must be a valid ObjectId" });
+  });
+
+  it("returns not found when updating missing item", async () => {
+    findByIdAndUpdateMock.mockResolvedValue(null);
+
+    const response = await request(app).put(`/items/${objectId}`).send({ bought: true });
+
+    expect(response.status).toBe(404);
+    expect(response.body).toEqual({ message: "Item not found" });
+  });
+
+  it("returns not found when deleting missing item", async () => {
+    findByIdAndDeleteMock.mockResolvedValue(null);
+
+    const response = await request(app).delete(`/items/${objectId}`);
+
+    expect(response.status).toBe(404);
+    expect(response.body).toEqual({ message: "Item not found" });
+  });
+
+  it("returns a JSON error for invalid JSON bodies", async () => {
+    const response = await request(app)
+      .post("/items")
+      .set("Content-Type", "application/json")
+      .send("{");
+
+    expect(response.status).toBe(400);
+    expect(response.body).toEqual({ message: "Invalid JSON" });
   });
 });

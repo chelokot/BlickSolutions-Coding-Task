@@ -3,4 +3,5 @@ export type ShoppingItem = {
   name: string;
   bought: boolean;
   createdAt: string;
+  updatedAt: string;
 };
